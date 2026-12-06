@@ -72,7 +72,7 @@ nav:
 exclude_docs: |
   /templates-linkml/
 
-site_url: https://mira.science
+site_url: https://mira.science/schema/
 repo_url: https://github.com/mira-science/schema
 # Uncomment this block to enable use of Google Analytics.
 # Replace the property value with your own ID.
