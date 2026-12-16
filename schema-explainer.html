@@ -321,7 +321,8 @@ const SCENES = [
     ex:{ tag:'In the DNA story', lead:'DNA forms a triple helix.',
          note:'Pauling &amp; Corey, 1953: “a three-chain structure, each chain a helix… related by a threefold axis.” — famously <b>wrong</b>.' },
     why:'A claim can be wrong, and MIRA keeps it anyway. The claim is a stable thing to argue <i>about</i>; evidence then supports or opposes it. Being contested is data, not deletion.',
-    slots:[ {s:'addresses', t:'Question', many:true} ],
+    slots:[ {s:'addresses', t:'Question', many:true},
+            {s:'supports', t:'Claim', many:true}, {s:'opposes', t:'Claim', many:true} ],
     inv:[ {s:'supportedBy', t:'Argument', many:true}, {s:'opposedBy', t:'Argument', many:true} ],
     note:'An <b>Argument</b> is anything that can take a side — a Claim or a piece of Evidence. <code>supports</code> and <code>opposes</code> are the pair that make a graph <i>argue</i> rather than merely cite.' },
 
@@ -331,8 +332,9 @@ const SCENES = [
     ex:{ tag:'In the DNA story', artifact:true,
          lead:'Photo 51 — X-ray diffraction of DNA fibres shows a repeating “X” with 3.4 nm periodicity.',
          note:'Franklin &amp; Gosling: “our conclusions differ from those of Pauling and Corey…” — so this Evidence <b>opposes</b> the triple-helix claim.' },
-    why:'Evidence is one observation, not a verdict. It points four ways at once — to the claim it speaks to, the actual figure, the experiment that made it, and the paper that reported it. That’s what lets you trace a claim down to the literal pixels.',
-    slots:[ {s:'observationStatement', t:'Claim'}, {s:'observationBase', t:'Entity'},
+    why:'Evidence is one observation, not a verdict. It takes sides on claims, and it points four ways at once — to a plain statement of what was seen, the actual figure, the experiment that made it, and the paper that reported it. That’s what lets you trace a claim down to the literal pixels.',
+    slots:[ {s:'supports', t:'Claim', many:true}, {s:'opposes', t:'Claim', many:true},
+            {s:'observationStatement', t:'Claim'}, {s:'observationBase', t:'Entity'},
             {s:'observationOriginActivity', t:'Activity'}, {s:'sourceDocument', t:'SourceDocument'} ],
     inv:[ {s:'is_grounded_in', t:'Study'} ],
     note:'<code>observationBase</code> is the artifact itself — a figure, a blot, a dataset — held as a <b>pointer, never a payload</b>. An 80-GB stack stays where it lives; the record keeps its address.' },
@@ -344,7 +346,7 @@ const SCENES = [
          note:'May 3: obtained calf thymus… June 8: prepared fibres… exposed the film for 62 hours…' },
     why:'The Study is the <i>event</i> — who did what, when, with which data and software. Splitting the event from the observation lets two labs run the same Protocol and be compared side by side.',
     slots:[ {s:'follows', t:'Protocol', many:true}, {s:'grounds', t:'Evidence', many:true} ],
-    inv:[ {s:'request_for', t:'Request', many:true} ],
+    inv:[ {s:'request_for', t:'Request', many:true, via:true} ],
     note:'Study and Protocol are the schema’s two <b>activities</b> — the doing, kept apart from the finding.' },
 
   { key:'protocol', accent:'protocol', g:5, type:'node',
@@ -353,7 +355,7 @@ const SCENES = [
     ex:{ tag:'In the DNA story', lead:'Isolate deoxyribose from calf thymus by… prepare the X-ray chamber by… place the fibres in the beam…',
          note:'A recipe, written once — many Studies can follow it.' },
     why:'A Protocol is reusable; a Study runs it once. Pull the method out and a recipe can be cited, improved and re-run — so you can tell a flawed <i>result</i> apart from a flawed <i>method</i>.',
-    slots:[], inv:[ {s:'follows', t:'Study', many:true} ],
+    slots:[], inv:[ {s:'follows', t:'Study', many:true, via:true} ],
     note:'Question and Protocol are the schema’s two <b>anchors</b> — the durable things other records reach out to.' },
 
   { key:'request', accent:'request', g:6, type:'node',
@@ -413,7 +415,9 @@ const FIELDS = `<div class="fields">
 // readings differ, so each direction gets its own dictionary.
 const TIP_FWD = {
   addresses:            'The open question this claim proposes to answer.',
-  observationStatement: 'The claim this observation speaks to — what it is evidence <i>of</i>.',
+  supports:             'A claim this argues for. Claims and Evidence can both take sides.',
+  opposes:              'A claim this argues against. Claims and Evidence can both take sides.',
+  observationStatement: 'What was observed, stated as a claim in its own right — “the pattern shows an X with 3.4 nm repeats”. Not the claim it argues for: that is <code>supports</code> or <code>opposes</code>.',
   observationBase:      'The artifact itself — figure, blot, dataset — kept as a pointer, never a payload.',
   observationOriginActivity: 'The experiment or analysis that produced this observation.',
   sourceDocument:       'The paper that reported this observation.',
@@ -427,17 +431,21 @@ const TIP_INV = {
   supportedBy:    'Arguments in favour — <code>supports</code>, read from the claim’s end.',
   opposedBy:      'Arguments against — <code>opposes</code>, read from the claim’s end.',
   is_grounded_in: 'The study behind this evidence — <code>grounds</code>, read from the other end.',
-  follows:        'The studies that have run this recipe — <code>follows</code>, read from the study’s end.',
-  request_for:    'Requests asking for this study to be run.'
+  follows:        'The studies that have run this recipe. There is no inverse slot: the link is stored on the Study, as <code>follows</code>.',
+  request_for:    'Requests asking for this study to be run. There is no inverse slot: the link is stored on the Request, as <code>request_for</code>.'
 };
 
-// One pill per slot. `inv` = the slot exists but is declared from the other end.
+// One pill per slot. `inv` = the link is declared from the other end. For an inverse
+// slot (r.via unset) the pill names that slot; when the schema has no inverse slot
+// (r.via set) it reads in the forward direction, source first, so it can't pass for one.
 function pills(list, inv){
   return `<div class="attrs">${list.map(r=>{
     const tip=(inv?TIP_INV:TIP_FWD)[r.s];
-    return `<button type="button" class="pill${inv?' inv':''}"${tip?` data-tip="${tip}" aria-expanded="false"`:''}>` +
-    `${r.s}${r.many?`<span class="many">many</span>`:''}` +
-    `<span class="ar">${inv?'←':'→'}</span><span class="tg">${r.t}</span></button>`;}).join('')}</div>`;
+    const many=r.many?`<span class="many">many</span>`:'';
+    const body = r.via
+      ? `<span class="tg">${r.t}</span>${many}<span class="ar">·</span>${r.s}<span class="ar">→</span>`
+      : `${r.s}${many}<span class="ar">${inv?'←':'→'}</span><span class="tg">${r.t}</span>`;
+    return `<button type="button" class="pill${inv?' inv':''}"${tip?` data-tip="${tip}" aria-expanded="false"`:''}>${body}</button>`;}).join('')}</div>`;
 }
 
 function renderCard(s){
